@@ -186,6 +186,29 @@
   }
 
   #yt-player-wrap{position:fixed;left:-9999px;top:0;width:200px;height:200px;}
+  /* ---------------- Neon listening room ---------------- */
+  body,body[data-theme]{--bg-color:#07060f;--text-primary:#f4f1ff;--text-secondary:#9d97bd;--card-bg:rgba(18,14,36,.85);--card-border:rgba(0,240,255,.35);--accent:#ff2bd6;--accent-glow:rgba(255,43,214,.6);--btn-text:#14001f;
+    background:radial-gradient(circle at 15% 20%,rgba(255,43,214,.18),transparent 45%),radial-gradient(circle at 85% 30%,rgba(0,240,255,.16),transparent 45%),#07060f;background-attachment:fixed;color:var(--text-primary);}
+  .theme-toggle-btn,#playlistSelect,#singerSelect{display:none;}
+  .layout-wrapper{max-width:760px;}
+  h1{color:#fff;text-shadow:0 0 8px #ff2bd6,0 0 24px #ff2bd6;}
+  .player-bar{box-shadow:0 0 24px rgba(0,240,255,.25);}
+  .room{display:flex;align-items:center;justify-content:center;gap:4%;width:100%;margin-bottom:16px;}
+  .speaker{width:18%;max-width:110px;aspect-ratio:1/2;display:flex;flex-direction:column;align-items:center;justify-content:space-evenly;border:2px solid #00f0ff;border-radius:14px;box-shadow:0 0 16px rgba(0,240,255,.5);}
+  .speaker i{width:60%;aspect-ratio:1;border-radius:50%;background:radial-gradient(circle,#ff2bd6 12%,#120e24 16%,#120e24 55%,#3a2a66 60%,#0b0918 70%);}
+  .speaker i:first-child{width:36%;}
+  .deck{width:52%;max-width:260px;aspect-ratio:1;border-radius:50%;background:repeating-radial-gradient(circle,#0b0918 0 3px,#1c1633 4px 5px);box-shadow:0 0 30px rgba(255,43,214,.6);display:flex;align-items:center;justify-content:center;animation:spin 3s linear infinite paused;}
+  .deck b{width:36%;aspect-ratio:1;border-radius:50%;background:conic-gradient(#ff2bd6,#7a5cff,#00f0ff,#ff2bd6);border:6px solid #07060f;}
+  @keyframes spin{to{transform:rotate(360deg);}}
+  @keyframes thump{50%{transform:scale(1.1);}}
+  body.playing .deck{animation-play-state:running;}
+  body.playing .speaker i{animation:thump .5s ease-in-out infinite;}
+  .crate{width:100%;margin-top:16px;}
+  .crate h2{font-size:11px;letter-spacing:.2em;text-transform:uppercase;color:#00f0ff;margin:0 0 8px;}
+  .shelf{display:flex;gap:10px;overflow-x:auto;padding:8px 4px 14px;border-bottom:3px solid #00f0ff;margin-bottom:14px;}
+  .sleeve{flex:0 0 104px;height:104px;border-radius:8px;border:1px solid rgba(255,255,255,.3);color:#fff;font:600 12px 'Poppins',sans-serif;text-align:left;display:flex;align-items:flex-end;padding:8px;cursor:pointer;text-shadow:0 1px 4px #000;}
+  .sleeve:hover,.sleeve:focus-visible,.sleeve.active{transform:translateY(-4px);box-shadow:0 0 16px #ff2bd6;}
+  @media (prefers-reduced-motion:reduce){.deck,body.playing .speaker i,.marquee{animation:none;}}
 </style>
 </head>
 <body data-theme="dark">
@@ -215,6 +238,8 @@
     <div class="eyebrow">now spinning with Rishu</div>
     <h1>Psycho</h1>
     
+    <div class="room" aria-hidden="true"><div class="speaker"><i></i><i></i></div><div class="deck"><b></b></div><div class="speaker"><i></i><i></i></div></div>
+
     <div class="player-bar">
       <select id="playlistSelect" aria-label="Choose playlist"></select>
       <select id="singerSelect" aria-label="Singers A to Z"><option value="">Singers A–Z</option></select>
@@ -255,6 +280,8 @@
 
       <div class="status-row" id="statusRow">PAUSED</div>
     </div>
+
+    <div class="crate" id="crate"></div>
   </div>
 
 </div>
@@ -561,6 +588,43 @@
   });
 
   requestAnimationFrame(draw);
+
+  /* ---------------- Record crate ---------------- */
+  const crate = document.getElementById('crate');
+  function sleeve(shelf, name, pick){
+    const b = document.createElement('button');
+    const hue = [...name].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 360, 7);
+    b.className = 'sleeve'; b.textContent = name;
+    b.style.background = `linear-gradient(140deg,hsl(${hue} 85% 55%),hsl(${(hue+70)%360} 80% 18%))`;
+    b.addEventListener('click', () => {
+      crate.querySelectorAll('.active').forEach(x => x.classList.remove('active'));
+      b.classList.add('active'); pick();
+    });
+    shelf.append(b);
+  }
+  function buildCrate(){
+    crate.replaceChildren();
+    const shelf = title => {
+      const h = document.createElement('h2'), d = document.createElement('div');
+      h.textContent = title; d.className = 'shelf'; crate.append(h, d); return d;
+    };
+    const shelves = {};
+    all().forEach((p, i) => {
+      const g = p.group || 'My playlists';
+      shelves[g] = shelves[g] || shelf(g);
+      sleeve(shelves[g], p.name, () => { select.value = i; playSelected(); });
+    });
+    const az = shelf('Singers A–Z');
+    SINGERS.forEach(n => sleeve(az, n, () => playSinger(n)));
+  }
+  buildCrate();
+  document.getElementById('addPl').addEventListener('click', buildCrate);
+  crate.addEventListener('keydown', e => {
+    const to = e.key === 'ArrowRight' ? e.target.nextElementSibling : e.key === 'ArrowLeft' ? e.target.previousElementSibling : null;
+    if(to){ e.preventDefault(); to.focus(); }
+  });
+  new MutationObserver(() => document.body.classList.toggle('playing', isPlaying))
+    .observe(nowPlayingWrap, { attributes: true });
 
   /* ---------------- Inject YouTube API ---------------- */
   const tag = document.createElement('script');
