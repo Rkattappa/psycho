@@ -7,9 +7,6 @@
 <!-- Google Fonts -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Yatra+One&family=Poppins:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-<!-- Leaflet CSS for Map -->
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
-
 <style>
   :root {
     /* Default Light Mode Variables */
@@ -50,55 +47,26 @@
   html, body { 
     margin: 0; padding: 0; 
     height: calc(var(--vh) * 100); 
-    overflow: hidden; 
+    overflow-x: hidden; overflow-y: auto;
     font-family: 'Poppins', sans-serif;
     color: var(--text-primary);
     background-color: var(--bg-color);
     transition: background-color 0.3s, color 0.3s;
   }
 
-  /* ---------------- Map Background ---------------- */
-  #map-bg {
-    position: fixed; top: 0; left: 0; right: 0; bottom: 0;
-    width: 100%; height: 100%; z-index: 0;
-  }
-  .leaflet-layer, .leaflet-control-zoom-in, .leaflet-control-zoom-out, .leaflet-control-attribution {
-    filter: var(--map-filter);
-    transition: filter 0.4s ease;
-  }
-  .leaflet-interactive { outline: none; }
-
-  /* Map pulsing blip animations for users */
-  .user-pulse-blip {
-    background: var(--user-blip);
-    border-radius: 50%;
-    box-shadow: 0 0 10px var(--user-blip);
-    animation: blip-pulse 2.5s infinite;
-  }
-  @keyframes blip-pulse {
-    0% { transform: scale(0.8); opacity: 0.8; }
-    50% { transform: scale(1.5); opacity: 0.2; }
-    100% { transform: scale(0.8); opacity: 0.8; }
-  }
-
-  /* Overlay to make UI readable over map */
-  .bg-overlay {
-    position: absolute; inset: 0;
-    background: linear-gradient(180deg, var(--bg-color) 0%, transparent 40%, var(--bg-color) 100%);
-    opacity: 0.85; z-index: 1; pointer-events: none;
-    transition: background 0.3s;
-  }
+  #viz{position:fixed;inset:0;width:100%;height:100%;z-index:0;}
+  select,input,.chip{font:inherit;font-size:12px;width:100%;padding:8px;margin-bottom:8px;border-radius:8px;border:1px solid var(--card-border);background:var(--bg-color);color:var(--text-primary);}
+  .chip{cursor:pointer;margin:12px 0 0;}
+  .add-row{display:flex;gap:6px;} .add-row .chip{width:auto;margin:0 0 8px;}
 
   /* ---------------- Main UI Layout ---------------- */
   .layout-wrapper {
     position: relative; z-index: 2;
     display: flex; flex-direction: column; justify-content: space-between;
-    height: 100%; width: 100%; max-width: 450px; margin: 0 auto;
+    min-height: 100%; gap: 16px; width: 100%; max-width: 450px; margin: 0 auto;
     padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
-    pointer-events: none; /* Let map be draggable through empty spaces */
-  }
+      }
   
-  .layout-wrapper > * { pointer-events: auto; }
 
   /* ---------------- Header (Flex Mode Stats) ---------------- */
   .top-header {
@@ -217,23 +185,22 @@
     letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-secondary); margin-top: 16px;
   }
 
-  /* Hidden YouTube API target */
-  #yt-player-wrap { position: fixed; bottom: 0; left: 0; width: 2px; height: 2px; overflow: hidden; opacity: 0; pointer-events: none; }
+  #yt-player-wrap{width:100%;height:200px;margin-bottom:12px;border-radius:12px;overflow:hidden;}
+  #yt-player-wrap iframe{width:100%;height:100%;border:0;}
 </style>
 </head>
 <body data-theme="dark">
 
-<!-- Map Background -->
-<div id="map-bg"></div>
-<div class="bg-overlay"></div>
+<canvas id="viz" aria-hidden="true"></canvas>
 
 <div class="layout-wrapper">
   
   <!-- Top Header with Flex Mode Stats -->
   <div class="top-header">
     <div class="stats-flex">
-      <!-- Active Global Users (Simulated Live Network) -->
+      <!-- Real visit counters -->
       <div class="stats-row"><span class="dot"></span><span id="onlineCount">Connecting...</span></div>
+      <div class="stats-row">👥 <span id="visitCount">-- visits</span></div>
       <!-- IP-based Approximate Location -->
       <div class="stats-row">📍 <span id="geoLocLabel">Locating network...</span></div>
       <!-- Weather -->
@@ -251,6 +218,9 @@
     <h1>Psycho</h1>
     
     <div class="player-bar">
+      <select id="playlistSelect" aria-label="Choose playlist"></select>
+      <div class="add-row"><input id="plUrl" placeholder="Paste a YouTube playlist link"><button class="chip" id="addPl">Add</button></div>
+      <div id="yt-player-wrap"><div id="yt-player"></div></div>
       
       <div class="now-playing-block paused" id="nowPlayingWrap">
         <div class="np-label" id="npLabel">LOADING TAPE...</div>
@@ -284,16 +254,11 @@
       </div>
 
       <div class="status-row" id="statusRow">PAUSED</div>
+      <button class="chip" id="micBtn">🎤 Sync graph to beat (uses mic)</button>
     </div>
   </div>
 
 </div>
-
-<!-- Hidden YouTube Container -->
-<div id="yt-player-wrap"><div id="yt-player"></div></div>
-
-<!-- Leaflet JS for Map -->
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 
 <script>
   /* ---------------- Viewport & Theme Logic ---------------- */
@@ -315,105 +280,76 @@
     localStorage.setItem('psychoTheme', newTheme);
   });
 
-  /* ---------------- Map & IP Geolocation (NO BROWSER PERMISSIONS) ---------------- */
-  // Initialize Leaflet map with zoom controls disabled for aesthetic background
-  let map = L.map('map-bg', { zoomControl: false, attributionControl: false, dragging: true }).setView([20, 0], 2);
-  
-  L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', { maxZoom: 19 }).addTo(map);
-
-  // Network State Variables
-  const onlineEl = document.getElementById('onlineCount');
-  let baseUsers = Math.floor(Math.random() * (45 - 15 + 1)) + 15; // Random start base
-  let globalMarkers = [];
-
-  // Function to create a pulsing blip for users
-  function createPulseIcon() {
-    return L.divIcon({ className: 'user-pulse-blip', iconSize: [12, 12] });
+  /* ---------------- Real visitor counts (Abacus) ---------------- */
+  const API = 'https://abacus.jasoncameron.dev', NS = 'rkattappa-psycho';
+  function store(k, v){ try { if(v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch(e){ return null; } }
+  async function count(key, hit){
+    const r = await fetch(`${API}/${hit ? 'hit' : 'get'}/${NS}/${key}`);
+    if(!r.ok) throw new Error(r.status);
+    return (await r.json()).value;
   }
-
-  // Populate map with simulated global users
-  function populateGlobalNetwork(userLat, userLon) {
-    // Drop random blips around the map to simulate global listeners
-    for(let i=0; i<18; i++) {
-      let rLat = (Math.random() * 140) - 70; // random lat between -70 and 70
-      let rLon = (Math.random() * 360) - 180; // random lon
-      let m = L.marker([rLat, rLon], {icon: createPulseIcon()}).addTo(map);
-      globalMarkers.push(m);
-    }
-    // Drop a few near the user's approximate country to make it feel active nearby
-    if(userLat && userLon) {
-      for(let i=0; i<4; i++) {
-        let rLat = userLat + (Math.random() * 10 - 5);
-        let rLon = userLon + (Math.random() * 10 - 5);
-        let m = L.marker([rLat, rLon], {icon: createPulseIcon()}).addTo(map);
-        globalMarkers.push(m);
-      }
-    }
-  }
-
-  // Dynamic user count update loop
-  setInterval(() => {
-    let change = Math.floor(Math.random() * 5) - 2; // fluctuates slightly
-    baseUsers = Math.max(8, baseUsers + change);
-    onlineEl.textContent = `${baseUsers} users on network`;
-  }, 4500);
-
-  /* Completely IP-Based Location (Silently fetches coordinates from IP address) */
-  async function initIPGeoAndWeather() {
-    const geoLabel = document.getElementById('geoLocLabel');
-    const weatherLabel = document.getElementById('weatherLabel');
-    const timeLabel = document.getElementById('localTimeLabel');
-
-    // Live Clock
-    setInterval(() => {
-      const now = new Date();
-      timeLabel.textContent = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-    }, 1000);
-
+  // "Online" = browsers seen in the current 5-minute window
+  async function refreshCounts(){
+    const bucket = 'live-' + Math.floor(Date.now() / 300000);
     try {
-      // Fetch Location based on Network IP ONLY (Silent, no browser prompt required)
-      const ipRes = await fetch('https://get.geojs.io/v1/ip/geo.json');
-      const ipData = await ipRes.json();
-      
-      const lat = parseFloat(ipData.latitude);
-      const lon = parseFloat(ipData.longitude);
-      const city = ipData.city || ipData.region || "Unknown Region";
-      
-      geoLabel.textContent = `~ ${city} (IP)`;
-
-      // Center map on user's approximate IP location smoothly
-      map.flyTo([lat, lon], 4, { duration: 3 });
-
-      // Draw an approximate radius circle for the user instead of exact pinpoint
-      L.circle([lat, lon], {
-        color: 'var(--user-blip)',
-        fillColor: 'var(--user-blip)',
-        fillOpacity: 0.15,
-        radius: 120000 // Large approximate radius
-      }).addTo(map);
-
-      // Add a specific pulsing blip for the user in the center
-      L.marker([lat, lon], {icon: createPulseIcon()}).addTo(map);
-
-      // Populate other users globally
-      populateGlobalNetwork(lat, lon);
-      onlineEl.textContent = `${baseUsers} users on network`;
-
-      // Fetch Weather based on approximate IP coordinates
-      const weatherRes = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current_weather=true`);
-      const weatherData = await weatherRes.json();
-      if(weatherData && weatherData.current_weather) {
-        weatherLabel.textContent = `${weatherData.current_weather.temperature}°C`;
-      }
-    } catch(err) {
-      geoLabel.textContent = "Network Loc Failed";
-      weatherLabel.textContent = "--°C";
-      populateGlobalNetwork(0, 0); 
-      onlineEl.textContent = `${baseUsers} users on network`;
-    }
+      const fresh = store('psychoBucket') !== bucket;
+      const n = await count(bucket, fresh); store('psychoBucket', bucket);
+      document.getElementById('onlineCount').textContent = `${n} online (5 min)`;
+      let seen = false; try { seen = sessionStorage.getItem('psychoSeen'); } catch(e){}
+      const total = await count('visits', !seen); try { sessionStorage.setItem('psychoSeen', '1'); } catch(e){}
+      document.getElementById('visitCount').textContent = `${total} visits`;
+    } catch(e){ document.getElementById('onlineCount').textContent = 'Counter offline'; }
   }
-  
-  initIPGeoAndWeather();
+  refreshCounts(); setInterval(refreshCounts, 60000);
+
+  /* ---------------- Location, weather, clock ---------------- */
+  setInterval(() => { document.getElementById('localTimeLabel').textContent = new Date().toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'}); }, 1000);
+  (async () => {
+    const geo = document.getElementById('geoLocLabel');
+    let d;
+    try {
+      d = await (await fetch('https://get.geojs.io/v1/ip/geo.json')).json();
+      geo.textContent = `~ ${d.city || d.region || d.country || 'Unknown'} (IP)`;
+    } catch(e){ geo.textContent = 'Location unavailable'; return; }
+    try {
+      const w = await (await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${d.latitude}&longitude=${d.longitude}&current_weather=true`)).json();
+      document.getElementById('weatherLabel').textContent = `${w.current_weather.temperature}°C`;
+    } catch(e){}
+  })();
+
+  /* ---------------- Music graph ---------------- */
+  const cv = document.getElementById('viz'), cx = cv.getContext('2d');
+  let analyser = null, freq, micStream, audioCtx;
+  function sizeCv(){ cv.width = innerWidth; cv.height = innerHeight; }
+  sizeCv(); addEventListener('resize', sizeCv);
+  const levels = new Array(48).fill(0);
+  function draw(t){
+    cx.clearRect(0, 0, cv.width, cv.height);
+    if(analyser) analyser.getByteFrequencyData(freq);
+    const w = cv.width / levels.length;
+    cx.fillStyle = getComputedStyle(document.body).getPropertyValue('--accent');
+    cx.globalAlpha = 0.45;
+    levels.forEach((v, i) => {
+      // With mic: real sound. Without: a decorative wave while playing.
+      const target = analyser ? freq[i*2] / 255 : (isPlaying ? 0.25 + 0.2 * Math.sin(t/180 + i*0.6) * Math.sin(t/470 + i) : 0.02);
+      levels[i] += (target - v) * 0.35;
+      const h = Math.max(2, levels[i] * cv.height * 0.6);
+      cx.fillRect(i*w + 1, cv.height - h, w - 2, h);
+    });
+    requestAnimationFrame(draw);
+  }
+  document.getElementById('micBtn').addEventListener('click', async e => {
+    const btn = e.currentTarget;
+    if(analyser){ micStream.getTracks().forEach(x => x.stop()); audioCtx.close(); analyser = null; btn.textContent = '🎤 Sync graph to beat (uses mic)'; return; }
+    try {
+      micStream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false, noiseSuppression:false, autoGainControl:false}});
+      audioCtx = new AudioContext();
+      const a = audioCtx.createAnalyser(); a.fftSize = 256;
+      audioCtx.createMediaStreamSource(micStream).connect(a);
+      freq = new Uint8Array(a.frequencyBinCount); analyser = a;
+      btn.textContent = '🎤 Stop mic sync';
+    } catch(err){ btn.textContent = 'Mic not available'; }
+  });
 
   /* ---------------- YouTube Player & Progress Logic ---------------- */
   // Massive Default Master Playlist (90s Hits)
@@ -433,6 +369,32 @@
   const progressFill = document.getElementById('progressFill');
   const timeCurrent = document.getElementById('timeCurrent');
   const timeTotal = document.getElementById('timeTotal');
+
+  const DEFAULTS = [
+    { name: '90s Hits', list: MASTER_PLAYLIST_ID },
+    { name: '90s Bollywood Dance', ids: ['Z3c-k7svB-Q','Km595k46rZY','YJzT1KMjQ0k','vFe-R-D9Kig','PSpot2bArRA','IPopLpkO8J4','MtGDhDuXNLs','YOYN9qNXmAw','bP8zMU7o8bA'] }
+  ];
+  let custom = [];
+  try { custom = JSON.parse(store('psychoPlaylists')) || []; } catch(e){}
+  const select = document.getElementById('playlistSelect');
+  const all = () => DEFAULTS.concat(custom);
+  function renderPlaylists(){ select.replaceChildren(...all().map((p, i) => new Option(p.name, i))); }
+  renderPlaylists();
+  function playSelected(){
+    if(!ytReady) return;
+    const p = all()[select.value];
+    errorSkips = 0; progressFill.style.width = '0%';
+    if(p.ids) player.loadPlaylist(p.ids); else player.loadPlaylist({ listType: 'playlist', list: p.list });
+  }
+  select.addEventListener('change', playSelected);
+  document.getElementById('addPl').addEventListener('click', () => {
+    const input = document.getElementById('plUrl');
+    const m = input.value.match(/[?&]list=([\w-]+)/);
+    if(!m){ statusRow.textContent = 'PASTE A LINK WITH list='; return; }
+    custom.push({ name: `My playlist ${custom.length + 1}`, list: m[1] });
+    store('psychoPlaylists', JSON.stringify(custom));
+    renderPlaylists(); select.value = all().length - 1; input.value = ''; playSelected();
+  });
 
   function formatTime(seconds) {
     if(!seconds || isNaN(seconds)) return "0:00";
@@ -496,6 +458,7 @@
   function onPlayerReady(){
     ytReady = true;
     player.setVolume(100);
+    if(select.value !== '0') playSelected();
     if(pendingPlay){ pendingPlay = false; player.playVideo(); }
     updatePlaybackUI('READY. TAP PLAY');
   }
@@ -550,6 +513,8 @@
   document.getElementById('prevBtn').addEventListener('click', () => { 
     if(ytReady) { player.previousVideo(); progressFill.style.width = '0%'; } 
   });
+
+  requestAnimationFrame(draw);
 
   /* ---------------- Inject YouTube API ---------------- */
   const tag = document.createElement('script');
