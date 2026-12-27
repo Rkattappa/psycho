@@ -217,6 +217,8 @@
     
     <div class="player-bar">
       <select id="playlistSelect" aria-label="Choose playlist"></select>
+      <select id="singerSelect" aria-label="Singers A to Z"><option value="">Singers A–Z</option></select>
+      <div class="add-row"><input id="singerQ" placeholder="Search any singer"><button class="chip" id="singerGo">Play</button></div>
       <div class="add-row"><input id="plUrl" placeholder="Paste a YouTube playlist link"><button class="chip" id="addPl">Add</button></div>
       <canvas id="viz" aria-hidden="true"></canvas>
       
@@ -252,7 +254,6 @@
       </div>
 
       <div class="status-row" id="statusRow">PAUSED</div>
-      <button class="chip" id="micBtn">🎵 Sync graph to the song</button>
     </div>
   </div>
 
@@ -315,47 +316,32 @@
     } catch(e){}
   })();
 
-  /* ---------------- Music graph ---------------- */
+  /* ---------------- Music graph: random pattern and colour per song ---------------- */
   const cv = document.getElementById('viz'), cx = cv.getContext('2d');
-  let analyser = null, freq, micStream, audioCtx;
   function sizeCv(){ cv.width = cv.clientWidth; cv.height = cv.clientHeight; }
   sizeCv(); addEventListener('resize', sizeCv);
-  const levels = new Array(48).fill(0);
+  const levels = new Array(40).fill(0.02);
+  let look = { pattern: 0, hue: 42, speed: 180 };
+  function newLook(){
+    look = { pattern: (look.pattern + 1 + Math.floor(Math.random()*3)) % 4,
+             hue: Math.floor(Math.random()*360), speed: 110 + Math.random()*140 };
+  }
+  newLook();
   function draw(t){
-    cx.clearRect(0, 0, cv.width, cv.height);
-    if(analyser) analyser.getByteFrequencyData(freq);
-    const w = cv.width / levels.length;
-    cx.fillStyle = getComputedStyle(document.body).getPropertyValue('--accent');
-    cx.globalAlpha = 0.85;
+    const W = cv.width, H = cv.height, w = W / levels.length;
+    cx.clearRect(0, 0, W, H);
     levels.forEach((v, i) => {
-      // With mic: real sound. Without: a decorative wave while playing.
-      const target = analyser ? freq[i*2] / 255 : (isPlaying ? 0.25 + 0.2 * Math.sin(t/180 + i*0.6) * Math.sin(t/470 + i) : 0.02);
-      levels[i] += (target - v) * 0.35;
-      const h = Math.max(2, levels[i] * cv.height);
-      cx.fillRect(i*w + 1, cv.height - h, w - 2, h);
+      const target = isPlaying ? 0.5 + 0.4 * Math.sin(t/look.speed + i*0.6) * Math.sin(t/(look.speed*2.6) + i*1.7) : 0.04;
+      const n = levels[i] += (target - v) * 0.3;
+      cx.fillStyle = cx.strokeStyle = `hsl(${(look.hue + i*3) % 360} 80% 55%)`;
+      const x = i*w + 1, h = Math.max(2, n*H);
+      if(look.pattern === 0) cx.fillRect(x, H-h, w-2, h);            // bars
+      else if(look.pattern === 1) cx.fillRect(x, (H-h)/2, w-2, h);   // mirrored
+      else if(look.pattern === 2){ cx.beginPath(); cx.arc(x+w/2, H-n*(H-8)-4, Math.min(4, w/2), 0, 7); cx.fill(); } // dots
+      else if(i){ cx.lineWidth = 3; cx.beginPath(); cx.moveTo(x-w, H-levels[i-1]*(H-6)-3); cx.lineTo(x, H-n*(H-6)-3); cx.stroke(); } // wave
     });
     requestAnimationFrame(draw);
   }
-  // Tab audio is exact (desktop Chrome/Edge); phones and other browsers fall back to the mic
-  const syncLabel = '🎵 Sync graph to the song';
-  document.getElementById('micBtn').addEventListener('click', async e => {
-    const btn = e.currentTarget;
-    const stop = () => { if(!analyser) return; micStream.getTracks().forEach(x => x.stop()); audioCtx.close(); analyser = null; btn.textContent = syncLabel; };
-    if(analyser) return stop();
-    const md = navigator.mediaDevices;
-    try {
-      if(md.getDisplayMedia){
-        micStream = await md.getDisplayMedia({video:true, audio:true, preferCurrentTab:true});
-        if(!micStream.getAudioTracks().length){ micStream.getTracks().forEach(x => x.stop()); btn.textContent = 'Retry and turn on "Share tab audio"'; return; }
-      } else micStream = await md.getUserMedia({audio:true});
-      audioCtx = new AudioContext();
-      const a = audioCtx.createAnalyser(); a.fftSize = 256;
-      audioCtx.createMediaStreamSource(micStream).connect(a);
-      freq = new Uint8Array(a.frequencyBinCount); analyser = a;
-      micStream.getTracks()[0].onended = stop;
-      btn.textContent = '⏹ Stop sync';
-    } catch(err){ btn.textContent = 'Sync not allowed. Tap to retry'; }
-  });
 
   /* ---------------- YouTube Player & Progress Logic ---------------- */
   // Massive Default Master Playlist (90s Hits)
@@ -380,8 +366,13 @@
     { group: 'Trending', name: 'Trending 2026', list: 'PLO7-VO1D0_6NmK47v6tpOcxurcxdW-hZa' },
     { group: 'Trending', name: 'Hit Songs 2026', list: 'PLvWfwCPLBQ59gY_nVQqoJJDr596UTHhiL' },
     { group: 'Trending', name: 'Reels Trending', list: 'PLGqeteHVqmefDcFaaooiFR_WpIa8-uuEN' },
+    { group: 'Singers', name: 'Alka Yagnik', list: 'PLcVfz1-_0rj8sf5mclshCrn4k13TQnsLn' },
+    { group: 'Singers', name: 'Jubin Nautiyal', list: 'PL_LdTDgEKNkTxDgUf4uHbSaztbILMYBEm' },
     { group: 'Singers', name: 'Arijit Singh', list: 'PLyrUPCH7ysITx0uotNVvmqmVGGsMGih8g' },
     { group: 'Singers', name: 'Shreya Ghoshal', list: 'PLRSdhyU26QrsL70KAp2wDRo1Y7Eqk187Y' },
+    { group: 'Singers', name: 'Sonu Nigam', list: 'PL6lx5Es5EWbRNlElspzL7ufqjvF5S6p81' },
+    { group: 'Singers', name: 'Atif Aslam', list: 'PLxA687tYuMWiI8SFYR4fNj2jLYagBWfTB' },
+    { group: 'Singers', name: 'Kumar Sanu & Lata', ids: ['eRxmwYzlwvs'] },
     { group: 'Singers', name: 'Kishore Kumar', ids: ['tOeVsXQ_dog','3mKI65PC0WA','q_o10qp5FoE'] },
     { group: 'Categories', name: '90s Hits', list: MASTER_PLAYLIST_ID },
     { group: 'Categories', name: '90s Bollywood Dance', ids: ['Z3c-k7svB-Q','Km595k46rZY','YJzT1KMjQ0k','vFe-R-D9Kig','PSpot2bArRA','IPopLpkO8J4','MtGDhDuXNLs','YOYN9qNXmAw','bP8zMU7o8bA'] },
@@ -390,6 +381,9 @@
   let custom = [];
   try { custom = JSON.parse(store('psychoPlaylists')) || []; } catch(e){}
   const select = document.getElementById('playlistSelect');
+  // Singers A to Z
+  const singers = DEFAULTS.filter(p => p.group === 'Singers').sort((x, y) => x.name.localeCompare(y.name));
+  let next = 0; DEFAULTS.forEach((p, i) => { if(p.group === 'Singers') DEFAULTS[i] = singers[next++]; });
   const all = () => DEFAULTS.concat(custom);
   function renderPlaylists(){
     const groups = {};
@@ -407,6 +401,36 @@
     errorSkips = 0; progressFill.style.width = '0%';
     if(p.ids) player.loadPlaylist(p.ids); else player.loadPlaylist({ listType: 'playlist', list: p.list });
   }
+  /* ---------------- Any singer, via YouTube Data API ---------------- */
+  const SEARCH_URL = 'https://psycho.rishu1056221.workers.dev'; // your Cloudflare Worker address (the API key stays in the Worker)
+  const SINGERS = ('Abhijeet Bhattacharya,Adnan Sami,Alka Yagnik,Altaf Raja,Amit Kumar,Anuradha Paudwal,Anuv Jain,AP Dhillon,Arijit Singh,Armaan Malik,Asha Bhosle,Asees Kaur,Atif Aslam,B Praak,Badshah,Benny Dayal,Bhupinder Singh,Darshan Raval,Diljit Dosanjh,Geeta Dutt,Guru Randhawa,Hariharan,Hemant Kumar,Himesh Reshammiya,Jagjit Singh,Jasleen Royal,Javed Ali,Jubin Nautiyal,Kailash Kher,Kanika Kapoor,Karan Aujla,Kavita Krishnamurthy,Kishore Kumar,KK,Kumar Sanu,Lata Mangeshkar,Lucky Ali,Mahendra Kapoor,Manna Dey,Mika Singh,Mohammed Aziz,Mohammed Rafi,Mohit Chauhan,Monali Thakur,Mukesh,Neeti Mohan,Neha Kakkar,Nusrat Fateh Ali Khan,Palak Muchhal,Pankaj Udhas,Papon,Rahat Fateh Ali Khan,Sadhana Sargam,Shaan,Shankar Mahadevan,Shilpa Rao,Shreya Ghoshal,Sidhu Moose Wala,Sonu Nigam,SP Balasubrahmanyam,Sukhwinder Singh,Sunidhi Chauhan,Suresh Wadkar,Talat Mahmood,Tulsi Kumar,Udit Narayan,Usha Uthup,Vishal Mishra,Yo Yo Honey Singh').split(',');
+  const singerSelect = document.getElementById('singerSelect');
+  const singerQ = document.getElementById('singerQ');
+  SINGERS.sort((a, b) => a.localeCompare(b)).forEach(n => singerSelect.add(new Option(n, n)));
+  async function playSinger(name){
+    name = name.trim();
+    if(!name) return;
+    if(!ytReady){ statusRow.textContent = 'PLAYER LOADING, TRY AGAIN'; return; }
+    if(!SEARCH_URL){ statusRow.textContent = 'SINGER SEARCH IS NOT SET UP'; return; }
+    const cacheKey = 'psychoSinger:' + name.toLowerCase();
+    let ids;
+    try { ids = JSON.parse(store(cacheKey)); } catch(e){}
+    try {
+      if(!ids){
+        statusRow.textContent = 'SEARCHING...';
+        const r = await fetch(`${SEARCH_URL}?q=${encodeURIComponent(name)}`);
+        if(!r.ok) throw new Error(r.status);
+        ids = (await r.json()).items.map(x => x.id.videoId);
+        if(ids.length) store(cacheKey, JSON.stringify(ids));
+      }
+      if(!ids.length){ statusRow.textContent = 'NO SONGS FOUND'; return; }
+      errorSkips = 0; player.loadPlaylist(ids);
+    } catch(e){ statusRow.textContent = 'SEARCH FAILED'; }
+  }
+  singerSelect.addEventListener('change', () => playSinger(singerSelect.value));
+  document.getElementById('singerGo').addEventListener('click', () => playSinger(singerQ.value));
+  singerQ.addEventListener('keydown', e => { if(e.key === 'Enter') playSinger(singerQ.value); });
+
   select.addEventListener('change', playSelected);
   document.getElementById('addPl').addEventListener('click', () => {
     const input = document.getElementById('plUrl');
@@ -446,9 +470,11 @@
     statusRow.textContent = msg || (isPlaying ? 'NOW PLAYING' : 'PAUSED');
   }
 
+  let lastSong = null;
   function updateNowPlaying(){
     try{
       const data = player.getVideoData();
+      if(data && data.video_id !== lastSong){ lastSong = data.video_id; newLook(); }
       if(data && data.title){
         marqueeText.textContent = data.title + '   —   ' + (data.author || '') + '   —   ';
       }
