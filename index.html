@@ -209,6 +209,28 @@
   .sleeve{flex:0 0 104px;height:104px;border-radius:8px;border:1px solid rgba(255,255,255,.3);color:#fff;font:600 12px 'Poppins',sans-serif;text-align:left;display:flex;align-items:flex-end;padding:8px;cursor:pointer;text-shadow:0 1px 4px #000;}
   .sleeve:hover,.sleeve:focus-visible,.sleeve.active{transform:translateY(-4px);box-shadow:0 0 16px #ff2bd6;}
   @media (prefers-reduced-motion:reduce){.deck,body.playing .speaker i,.marquee{animation:none;}}
+  /* ---------------- One screen, no scroll ---------------- */
+  html,body{height:100%;height:100dvh;overflow:hidden;}
+  .layout-wrapper{height:100%;min-height:0;max-width:960px;gap:8px;justify-content:flex-start;padding-top:8px;padding-bottom:8px;}
+  .stats-flex{flex-direction:row;flex-wrap:wrap;width:100%;gap:2px 12px;padding:6px 10px;}
+  .player-section{flex:1;min-height:0;display:grid;gap:8px;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto auto;}
+  .eyebrow{display:none;} h1{margin:0;font-size:26px;line-height:1.2;}
+  .room{margin:0;height:100%;min-height:0;overflow:hidden;}
+  .speaker{width:auto;height:80%;max-height:200px;} .deck{width:auto;height:92%;max-height:260px;}
+  .player-bar{padding:10px 14px;}
+  .player-bar select,.player-bar input,.player-bar .chip{padding:5px 8px;margin-bottom:5px;}
+  #viz{height:5vh;margin-bottom:4px;} .now-playing-block{margin-bottom:0;} .np-label{margin-bottom:0;}
+  .progress-container{margin:4px 0;} .controls{margin-top:0;} .play-btn{width:46px;height:46px;} .status-row{margin-top:4px;}
+  .crate{margin:0;min-width:0;} .tabs{display:flex;gap:6px;overflow-x:auto;margin-bottom:4px;}
+  .tabs button{flex:none;background:none;color:#00f0ff;border:1px solid var(--card-border);border-radius:20px;padding:3px 10px;font-size:11px;cursor:pointer;}
+  .tabs button[aria-pressed=true]{background:#00f0ff;color:#07060f;}
+  .shelf{margin:0;padding:6px 2px 8px;} .sleeve{flex-basis:76px;height:66px;font-size:10.5px;padding:5px;}
+  @media (min-width:800px){
+    .player-section{grid-template-columns:minmax(0,1fr) 360px;grid-template-rows:auto minmax(0,1fr) auto;}
+    h1{grid-column:1/-1;} .room{grid-column:1;grid-row:2;} .player-bar{grid-column:2;grid-row:2/4;align-self:center;} .crate{grid-column:1;grid-row:3;}
+    #viz{height:10vh;}
+  }
+  @media (max-height:600px){.room{visibility:hidden;} h1{display:none;}}
 </style>
 </head>
 <body data-theme="dark">
@@ -425,7 +447,7 @@
   function playSelected(){
     if(!ytReady) return;
     const p = all()[select.value];
-    errorSkips = 0; progressFill.style.width = '0%';
+    queueRun++; errorSkips = 0; progressFill.style.width = '0%';
     if(p.ids) player.loadPlaylist(p.ids); else player.loadPlaylist({ listType: 'playlist', list: p.list });
   }
   /* ---------------- Any singer, via YouTube Data API ---------------- */
@@ -434,6 +456,20 @@
   const singerSelect = document.getElementById('singerSelect');
   const singerQ = document.getElementById('singerQ');
   SINGERS.sort((a, b) => a.localeCompare(b)).forEach(n => singerSelect.add(new Option(n, n)));
+  // Load search results and make sure they actually start
+  let queueRun = 0;
+  function startQueue(ids){
+    const run = ++queueRun;
+    errorSkips = 0; progressFill.style.width = '0%';
+    player.stopVideo();
+    player.loadPlaylist(ids, 0, 0);
+    setTimeout(() => {
+      if(run !== queueRun) return;
+      const data = player.getVideoData(), state = player.getPlayerState();
+      if(!data || !ids.includes(data.video_id)) player.loadPlaylist(ids, 0, 0);
+      else if(state !== YT.PlayerState.PLAYING && state !== YT.PlayerState.BUFFERING) player.playVideo();
+    }, 1500);
+  }
   async function playSinger(name){
     name = name.trim();
     if(!name) return;
@@ -442,6 +478,8 @@
     const cacheKey = 'psychoSinger:' + name.toLowerCase();
     let ids;
     try { ids = JSON.parse(store(cacheKey)); } catch(e){}
+    const wasPlaying = isPlaying;
+    queueRun++; player.pauseVideo(); // silence the old song while searching
     try {
       if(!ids){
         statusRow.textContent = 'SEARCHING...';
@@ -450,9 +488,9 @@
         ids = (await r.json()).items.map(x => x.id.videoId);
         if(ids.length) store(cacheKey, JSON.stringify(ids));
       }
-      if(!ids.length){ statusRow.textContent = 'NO SONGS FOUND'; return; }
-      errorSkips = 0; player.loadPlaylist(ids);
-    } catch(e){ statusRow.textContent = 'SEARCH FAILED'; }
+      if(!ids.length){ statusRow.textContent = 'NO SONGS FOUND'; if(wasPlaying) player.playVideo(); return; }
+      startQueue(ids);
+    } catch(e){ if(wasPlaying) player.playVideo(); statusRow.textContent = 'SEARCH FAILED'; }
   }
   singerSelect.addEventListener('change', () => playSinger(singerSelect.value));
   document.getElementById('singerGo').addEventListener('click', () => playSinger(singerQ.value));
@@ -604,19 +642,26 @@
   }
   function buildCrate(){
     crate.replaceChildren();
-    const shelf = title => {
-      const h = document.createElement('h2'), d = document.createElement('div');
-      h.textContent = title; d.className = 'shelf'; crate.append(h, d); return d;
-    };
+    const tabs = document.createElement('div'); tabs.className = 'tabs'; crate.append(tabs);
     const shelves = {};
-    all().forEach((p, i) => {
-      const g = p.group || 'My playlists';
-      shelves[g] = shelves[g] || shelf(g);
-      sleeve(shelves[g], p.name, () => { select.value = i; playSelected(); });
-    });
+    function show(title){
+      Object.entries(shelves).forEach(([t, x]) => { x.d.style.display = t === title ? '' : 'none'; x.tab.setAttribute('aria-pressed', t === title); });
+      openTab = title;
+    }
+    function shelf(title){
+      if(!shelves[title]){
+        const tab = document.createElement('button'), d = document.createElement('div');
+        tab.textContent = title; tab.onclick = () => show(title); d.className = 'shelf';
+        tabs.append(tab); crate.append(d); shelves[title] = { tab, d };
+      }
+      return shelves[title].d;
+    }
+    all().forEach((p, i) => sleeve(shelf(p.group || 'My playlists'), p.name, () => { select.value = i; playSelected(); }));
     const az = shelf('Singers A–Z');
     SINGERS.forEach(n => sleeve(az, n, () => playSinger(n)));
+    show(shelves[openTab] ? openTab : Object.keys(shelves)[0]);
   }
+  let openTab;
   buildCrate();
   document.getElementById('addPl').addEventListener('click', buildCrate);
   crate.addEventListener('keydown', e => {
